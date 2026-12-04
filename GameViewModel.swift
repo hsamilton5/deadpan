@@ -80,7 +80,127 @@ struct Distraction: Identifiable {
                     soundID: 1013, tint: .yellow, pitch: 2.0, rate: 0.55),
         Distraction(emoji: "🤖", headline: "ROBOT ATTEMPTS A JOKE",
                     spokenLine: "Why did the toaster cross the road. Error. Toaster has no legs. Ha. Ha.",
-                    soundID: 1021, tint: .cyan, pitch: 0.7, rate: 0.40)
+                    soundID: 1021, tint: .cyan, pitch: 0.7, rate: 0.40),
+        Distraction(emoji: "🐔", headline: "CHICKEN FILED A COMPLAINT",
+                    spokenLine: "The chicken would like to speak to your manager. The chicken is also your manager.",
+                    soundID: 1005, tint: .yellow, pitch: 1.8, rate: 0.55),
+        Distraction(emoji: "🧦", headline: "ONE SOCK HAS ESCAPED",
+                    spokenLine: "Your left sock has fled the country. It sends no regards.",
+                    soundID: 1020, tint: .orange, pitch: 0.6, rate: 0.48),
+        Distraction(emoji: "🍝", headline: "SPAGHETTI KNOWS WHAT YOU DID",
+                    spokenLine: "I saw you. Signed, the spaghetti.",
+                    soundID: 1023, tint: .green, pitch: 1.0, rate: 0.54),
+        Distraction(emoji: "🐈", headline: "CAT DENIES EVERYTHING",
+                    spokenLine: "Meow. I did not push the cup. The cup was weak.",
+                    soundID: 1013, tint: .cyan, pitch: 1.5, rate: 0.46),
+        Distraction(emoji: "🥒", headline: "PICKLE SEEKS LAWYER",
+                    spokenLine: "I was a cucumber once. I want my old life back.",
+                    soundID: 1021, tint: .pink, pitch: 0.5, rate: 0.45),
+        Distraction(emoji: "🦷", headline: "YOUR TOOTH WANTS A RAISE",
+                    spokenLine: "It is your back tooth. Years of chewing. No benefits.",
+                    soundID: 1025, tint: .mint, pitch: 1.4, rate: 0.56),
+        Distraction(emoji: "🛸", headline: "ALIENS RATE YOUR HAIRCUT",
+                    spokenLine: "We travelled nine billion miles to say, interesting haircut.",
+                    soundID: 1016, tint: .red, pitch: 2.0, rate: 0.55),
+        Distraction(emoji: "🐌", headline: "SNAIL SPEEDING TICKET",
+                    spokenLine: "Sir, do you know how slow you were going?",
+                    soundID: 1022, tint: .teal, pitch: 0.75, rate: 0.45),
+        Distraction(emoji: "🥄", headline: "SPOONS ON STRIKE",
+                    spokenLine: "The spoons are on strike. Enjoy your soup with a fork.",
+                    soundID: 1005, tint: .yellow, pitch: 1.8, rate: 0.55),
+        Distraction(emoji: "🦙", headline: "LLAMA IN YOUR DMS",
+                    spokenLine: "Hey. It's llama. You up?",
+                    soundID: 1020, tint: .orange, pitch: 0.6, rate: 0.48),
+        Distraction(emoji: "🍞", headline: "SOURDOUGH HAS RISEN",
+                    spokenLine: "Fear me, for I am the sourdough, and I cannot be stopped.",
+                    soundID: 1023, tint: .green, pitch: 1.0, rate: 0.54),
+        Distraction(emoji: "🐟", headline: "FISH FORGOT THE WIFI",
+                    spokenLine: "What is the wifi password? What is wifi? What is password?",
+                    soundID: 1013, tint: .cyan, pitch: 1.5, rate: 0.46),
+        Distraction(emoji: "🧅", headline: "ONION CRIES FIRST",
+                    spokenLine: "Every time you cut me, you cry. Why is it about you?",
+                    soundID: 1021, tint: .pink, pitch: 0.5, rate: 0.45),
+        Distraction(emoji: "🦖", headline: "T-REX CANNOT CLAP",
+                    spokenLine: "If you're happy and you know it, I can't help you.",
+                    soundID: 1025, tint: .mint, pitch: 1.4, rate: 0.56),
+        Distraction(emoji: "🪑", headline: "CHAIR NEEDS SPACE",
+                    spokenLine: "It's not you. It's your bottom. I need some time.",
+                    soundID: 1016, tint: .red, pitch: 2.0, rate: 0.55),
+        Distraction(emoji: "🐿️", headline: "SQUIRREL LOST HIS TAXES",
+                    spokenLine: "I buried my tax documents in forty places. Please help.",
+                    soundID: 1022, tint: .teal, pitch: 0.75, rate: 0.45),
+        Distraction(emoji: "🥦", headline: "BROCCOLI THINKS HE'S A TREE",
+                    spokenLine: "Do not tell him. A tiny bird lives in him now.",
+                    soundID: 1005, tint: .yellow, pitch: 1.8, rate: 0.55),
+        Distraction(emoji: "🧙", headline: "WIZARD NEEDS GAS MONEY",
+                    spokenLine: "You shall not pass, unless you have five dollars for gas.",
+                    soundID: 1020, tint: .orange, pitch: 0.6, rate: 0.48),
+        Distraction(emoji: "🐧", headline: "PENGUIN LATE FOR WEDDING",
+                    spokenLine: "I'm already wearing the suit. I just can't find the church.",
+                    soundID: 1023, tint: .green, pitch: 1.0, rate: 0.54),
+        Distraction(emoji: "🍕", headline: "PIZZA IS LEAVING YOU",
+                    spokenLine: "I've met someone else. His name is Gary. He uses a plate.",
+                    soundID: 1013, tint: .cyan, pitch: 1.5, rate: 0.46),
+        Distraction(emoji: "🦀", headline: "CRAB REFUSES TO GO FORWARD",
+                    spokenLine: "Forward is a scam invented by people with knees.",
+                    soundID: 1021, tint: .pink, pitch: 0.5, rate: 0.45),
+        Distraction(emoji: "🧃", headline: "JUICE BOX HAS DEMANDS",
+                    spokenLine: "Stop squeezing me. Use your words.",
+                    soundID: 1025, tint: .mint, pitch: 1.4, rate: 0.56),
+        Distraction(emoji: "🐄", headline: "COW DISCOVERS ECHO",
+                    spokenLine: "Moo. Moo? Who said that? Moo!",
+                    soundID: 1016, tint: .red, pitch: 2.0, rate: 0.55),
+        Distraction(emoji: "🪿", headline: "GOOSE IS OUTSIDE",
+                    spokenLine: "Honk. I am outside. Honk. I brought nothing.",
+                    soundID: 1022, tint: .teal, pitch: 0.75, rate: 0.45),
+        Distraction(emoji: "🥑", headline: "AVOCADO RIPE FOR 4 SECONDS",
+                    spokenLine: "I'm ready. I'm ready. Too late. I'm brown.",
+                    soundID: 1005, tint: .yellow, pitch: 1.8, rate: 0.55),
+        Distraction(emoji: "🚽", headline: "TOILET REQUESTS VACATION",
+                    spokenLine: "I have seen things. I would like to see a beach.",
+                    soundID: 1020, tint: .orange, pitch: 0.6, rate: 0.48),
+        Distraction(emoji: "🤧", headline: "SNEEZE CANCELLED",
+                    spokenLine: "Ah. Ah. Ah. Never mind. No refunds.",
+                    soundID: 1023, tint: .green, pitch: 1.0, rate: 0.54),
+        Distraction(emoji: "🐝", headline: "BEE FORGOT HOW TO BUZZ",
+                    spokenLine: "Bzz. No. Brr. Beep. I am so embarrassed.",
+                    soundID: 1013, tint: .cyan, pitch: 1.5, rate: 0.46),
+        Distraction(emoji: "🧇", headline: "WAFFLE RUNS FOR MAYOR",
+                    spokenLine: "Vote waffle. A little square for every problem.",
+                    soundID: 1021, tint: .pink, pitch: 0.5, rate: 0.45),
+        Distraction(emoji: "🦥", headline: "SLOTH HAS URGENT NEWS",
+                    spokenLine: "Quick. Listen. It happened. Last. March.",
+                    soundID: 1025, tint: .mint, pitch: 1.4, rate: 0.56),
+        Distraction(emoji: "🎺", headline: "TINY TRUMPET, BIG FEELINGS",
+                    spokenLine: "Doot doot. That one was about my childhood.",
+                    soundID: 1016, tint: .red, pitch: 2.0, rate: 0.55),
+        Distraction(emoji: "🐹", headline: "HAMSTER CEO SPEAKS",
+                    spokenLine: "We are like a family here. Anyway, I ate the family newsletter.",
+                    soundID: 1022, tint: .teal, pitch: 0.75, rate: 0.45),
+        Distraction(emoji: "🍉", headline: "WATERMELON IS EMOTIONAL",
+                    spokenLine: "I am ninety two percent water and eight percent drama.",
+                    soundID: 1005, tint: .yellow, pitch: 1.8, rate: 0.55),
+        Distraction(emoji: "👃", headline: "YOUR NOSE: A DOCUMENTARY",
+                    spokenLine: "Here we see the nose. Alone. In the middle of the face.",
+                    soundID: 1020, tint: .orange, pitch: 0.6, rate: 0.48),
+        Distraction(emoji: "🧾", headline: "THE DUCK SENT AN INVOICE",
+                    spokenLine: "It's the duck again. You owe me for the password thing.",
+                    soundID: 1023, tint: .green, pitch: 1.0, rate: 0.54),
+        Distraction(emoji: "🐛", headline: "WORM ASKS BIG QUESTION",
+                    spokenLine: "Would you still love me if I was a person?",
+                    soundID: 1013, tint: .cyan, pitch: 1.5, rate: 0.46),
+        Distraction(emoji: "🧽", headline: "SPONGE KEEPS A DIARY",
+                    spokenLine: "Dear diary. Lasagna pan again. I can't go on like this.",
+                    soundID: 1021, tint: .pink, pitch: 0.5, rate: 0.45),
+        Distraction(emoji: "🦩", headline: "FLAMINGO LOST A LEG",
+                    spokenLine: "Has anyone seen my other leg? Oh. There it is. Awkward.",
+                    soundID: 1025, tint: .mint, pitch: 1.4, rate: 0.56),
+        Distraction(emoji: "🥜", headline: "PEANUT LIVING A LIE",
+                    spokenLine: "I am not a nut. I am a legume. Tell no one.",
+                    soundID: 1016, tint: .red, pitch: 2.0, rate: 0.55),
+        Distraction(emoji: "📠", headline: "FAX MACHINE FINDS LOVE",
+                    spokenLine: "Screech. Beep. Kshhh. She said yes.",
+                    soundID: 1022, tint: .teal, pitch: 0.75, rate: 0.45)
     ]
 }
 
@@ -99,6 +219,7 @@ final class GameViewModel: ObservableObject {
         static let bestHardcore = "deadpan.best.hardcore"
         static let rounds = "deadpan.rounds"
         static let wins = "deadpan.wins"
+        static let seenJokes = "deadpan.seenJokes"
     }
 
     @Published private(set) var state: GameState = .idle
@@ -211,7 +332,7 @@ final class GameViewModel: ObservableObject {
         isNewBest = false
         activeDistraction = nil
         firedDistractions = 0
-        queuedDistractions = Array(Distraction.pool.shuffled().prefix(Self.distractionTimes.count))
+        queuedDistractions = drawDistractions()
         countdownValue = 3
         state = .countdown
 
@@ -246,6 +367,19 @@ final class GameViewModel: ObservableObject {
     func abortRound() {
         guard state == .countdown || state == .playing else { return }
         returnToMenu()
+    }
+
+    /// Picks jokes the player has not heard yet, starting over once they run out.
+    private func drawDistractions() -> [Distraction] {
+        let needed = Self.distractionTimes.count
+        let seen = Set(defaults.stringArray(forKey: Keys.seenJokes) ?? [])
+        var picks = Distraction.pool.filter { !seen.contains($0.headline) }.shuffled()
+        if picks.count < needed {
+            defaults.removeObject(forKey: Keys.seenJokes)
+            let leftover = Set(picks.map { $0.headline })
+            picks += Distraction.pool.filter { !leftover.contains($0.headline) }.shuffled()
+        }
+        return Array(picks.prefix(needed))
     }
 
     private func beginPlaying() {
@@ -288,6 +422,10 @@ final class GameViewModel: ObservableObject {
         }
         withAnimation(.linear(duration: 0.7)) { shakeCount += 1 }
         AudioServicesPlaySystemSound(distraction.soundID)
+        // Only jokes that actually played count as heard.
+        let seen = defaults.stringArray(forKey: Keys.seenJokes) ?? []
+        defaults.set(seen + [distraction.headline], forKey: Keys.seenJokes)
+        speech.stopSpeaking(at: .immediate)
         speak(distraction.spokenLine, pitch: distraction.pitch, rate: distraction.rate)
     }
 
