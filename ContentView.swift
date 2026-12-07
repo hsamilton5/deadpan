@@ -68,6 +68,7 @@ struct ContentView: View {
             Group {
                 switch game.state {
                 case .idle: IdleView(game: game)
+                case .calibrating: CalibrationView(game: game)
                 case .countdown: CountdownView(value: game.countdownValue)
                 case .playing: PlayingView(game: game)
                 case .lost: LostView(game: game)
@@ -84,14 +85,33 @@ struct ContentView: View {
 
 private struct IdleView: View {
     @ObservedObject var game: GameViewModel
+    @State private var showStats = false
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
+            HStack {
+                Label(game.rank, systemImage: "rosette")
+                    .font(.footnote.weight(.heavy))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(.black.opacity(0.65), in: Capsule())
+                Spacer()
+                Button {
+                    showStats = true
+                } label: {
+                    Image(systemName: "chart.bar.xaxis")
+                        .font(.title3.weight(.bold))
+                        .padding(10)
+                        .background(.black.opacity(0.65), in: Circle())
+                }
+                .accessibilityLabel("Stats and badges")
+            }
+
             Text("DEADPAN")
                 .font(.system(size: 56, weight: .black, design: .rounded))
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
-            Text("15 seconds. No smiling. No flinching.")
+            Text("\(Int(game.mode.length)) seconds. No smiling. No flinching.")
                 .font(.headline)
                 .foregroundStyle(.white.opacity(0.85))
 
@@ -105,15 +125,26 @@ private struct IdleView: View {
 
             Spacer()
 
-            VStack(spacing: 14) {
+            VStack(spacing: 12) {
                 CrackOMeter(level: game.crackLevel)
 
                 HStack {
-                    Stat(title: "BEST (\(game.difficulty.title.uppercased()))",
-                         value: String(format: "%.2fs", game.personalBest))
-                    Stat(title: "ROUNDS", value: "\(game.roundsPlayed)")
-                    Stat(title: "WINS", value: "\(game.wins)")
+                    StatTile(title: "BEST (\(game.difficulty.title.uppercased()))",
+                             value: String(format: "%.2fs", game.personalBest))
+                    StatTile(title: "ROUNDS", value: "\(game.roundsPlayed)")
+                    StatTile(title: "WINS", value: "\(game.wins)")
                 }
+
+                Picker("Mode", selection: $game.mode) {
+                    ForEach(GameMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Text(game.mode.blurb)
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.6))
 
                 Picker("Sensitivity", selection: $game.difficulty) {
                     ForEach(Difficulty.allCases) { level in
@@ -124,7 +155,7 @@ private struct IdleView: View {
 
                 DailySection(game: game)
 
-                Button("Start 15s Gauntlet") { game.startRound() }
+                Button(startTitle) { game.startRound() }
                     .buttonStyle(BigButtonStyle(color: .yellow))
                     .disabled(!game.isFaceVisible)
                     .opacity(game.isFaceVisible ? 1 : 0.45)
@@ -132,11 +163,48 @@ private struct IdleView: View {
             .card()
         }
         .foregroundStyle(.white)
+        .sheet(isPresented: $showStats) {
+            StatsView(game: game)
+        }
+    }
+
+    private var startTitle: String {
+        game.mode == .classic ? "Start 15s Gauntlet" : "Start \(Int(game.mode.length))s \(game.mode.title)"
     }
 
     private var statusText: String {
         if let error = game.sessionError { return error }
+        if let notice = game.notice { return notice }
         return game.isFaceVisible ? "Face locked" : "Center your face to begin"
+    }
+}
+
+private struct CalibrationView: View {
+    @ObservedObject var game: GameViewModel
+
+    var body: some View {
+        VStack {
+            Spacer()
+            VStack(spacing: 14) {
+                Image(systemName: "face.dashed")
+                    .font(.system(size: 60))
+                    .foregroundStyle(.cyan)
+                Text("RELAX YOUR FACE")
+                    .font(.system(size: 32, weight: .black, design: .rounded))
+                Text("Look at the camera with your most boring expression. No smiling, no thinking.")
+                    .font(.subheadline)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white.opacity(0.8))
+                ProgressView(value: game.calibrationProgress)
+                    .tint(.cyan)
+                Button("Cancel") { game.returnToMenu() }
+                    .font(.subheadline.bold())
+                    .padding(6)
+            }
+            .card()
+            Spacer()
+        }
+        .foregroundStyle(.white)
     }
 }
 
@@ -187,7 +255,7 @@ private struct PlayingView: View {
             Spacer()
 
             if let distraction = game.activeDistraction {
-                DistractionPopup(distraction: distraction)
+                DistractionView(distraction: distraction)
                     .id(distraction.id)
                     .transition(.scale(scale: 0.2).combined(with: .opacity))
             }
@@ -200,15 +268,29 @@ private struct PlayingView: View {
     }
 }
 
+private struct UnlockList: View {
+    let achievements: [Achievement]
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ForEach(achievements) { achievement in
+                Label("\(achievement.title) unlocked", systemImage: achievement.symbol)
+                    .font(.footnote.bold())
+                    .foregroundStyle(.yellow)
+            }
+        }
+    }
+}
+
 private struct LostView: View {
     @ObservedObject var game: GameViewModel
 
     var body: some View {
         VStack {
             Spacer()
-            VStack(spacing: 14) {
+            VStack(spacing: 12) {
                 Image(systemName: "xmark.octagon.fill")
-                    .font(.system(size: 60))
+                    .font(.system(size: 56))
                     .foregroundStyle(.red)
                 if game.isDailyRound {
                     Text("DAILY #\(game.today)")
@@ -228,6 +310,9 @@ private struct LostView: View {
                         .foregroundStyle(.red)
                 }
                 BestLine(game: game)
+                if !game.newlyUnlocked.isEmpty {
+                    UnlockList(achievements: game.newlyUnlocked)
+                }
                 ShareButton(summary: game.shareSummary)
                 Button(game.isDailyRound ? "Practice Round" : "Try Again") { game.startRound() }
                     .buttonStyle(BigButtonStyle(color: .red))
@@ -248,21 +333,21 @@ private struct WonView: View {
     var body: some View {
         VStack {
             Spacer()
-            VStack(spacing: 16) {
+            VStack(spacing: 14) {
                 ZStack {
                     ForEach(0..<12, id: \.self) { index in
                         Image(systemName: "sparkle")
                             .foregroundStyle(index.isMultiple(of: 2) ? .yellow : .cyan)
-                            .offset(y: celebrate ? -92 : -40)
+                            .offset(y: celebrate ? -80 : -36)
                             .rotationEffect(.degrees(Double(index) * 30))
                             .opacity(celebrate ? 0.2 : 1)
                     }
                     Image(systemName: "checkmark.seal.fill")
-                        .font(.system(size: 100))
+                        .font(.system(size: 90))
                         .foregroundStyle(.yellow)
                         .scaleEffect(celebrate ? 1.08 : 0.92)
                 }
-                .frame(height: 200)
+                .frame(height: 170)
                 .accessibilityHidden(true)
 
                 if game.isDailyRound {
@@ -273,10 +358,13 @@ private struct WonView: View {
                 Text("CERTIFIED DEADPAN")
                     .font(.system(size: 30, weight: .black, design: .rounded))
                     .multilineTextAlignment(.center)
-                Text("You survived all 15.00 seconds on \(game.roundDifficulty.title).")
+                Text("You survived all \(Int(game.roundMode.length)).00 seconds on \(game.roundDifficulty.title).")
                     .font(.headline)
                     .multilineTextAlignment(.center)
                 BestLine(game: game)
+                if !game.newlyUnlocked.isEmpty {
+                    UnlockList(achievements: game.newlyUnlocked)
+                }
                 ShareButton(summary: game.shareSummary)
                 Button(game.isDailyRound ? "Practice Round" : "Play Again") { game.startRound() }
                     .buttonStyle(BigButtonStyle(color: .yellow))
@@ -296,6 +384,46 @@ private struct WonView: View {
 }
 
 // MARK: - Components
+
+private struct DailySection: View {
+    @ObservedObject var game: GameViewModel
+
+    var body: some View {
+        if game.hasPlayedDaily {
+            VStack(spacing: 8) {
+                Text("DAILY #\(game.today) COMPLETE")
+                    .font(.caption.weight(.black))
+                    .foregroundStyle(.cyan)
+                Text(game.dailySummary.grid)
+                    .font(.title2)
+                Text(game.dailyWon
+                     ? "Certified Deadpan"
+                     : "Survived \(String(format: "%.2f", game.dailySurvived))s · \(game.dailyCause)")
+                    .font(.footnote.bold())
+                    .multilineTextAlignment(.center)
+                if game.currentStreak > 1 {
+                    Text("🔥 \(game.currentStreak)-day streak")
+                        .font(.footnote.bold())
+                }
+                ShareButton(summary: game.dailySummary)
+                Text("New gags tomorrow. Practice rounds below.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+        } else {
+            VStack(spacing: 4) {
+                Button("Daily Challenge #\(game.today)") { game.startRound(daily: true) }
+                    .buttonStyle(BigButtonStyle(color: .cyan))
+                    .disabled(!game.isFaceVisible)
+                    .opacity(game.isFaceVisible ? 1 : 0.45)
+                Text("Same gags and timing for everyone today. Classic, Normal. One scored try.")
+                    .font(.caption2)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+        }
+    }
+}
 
 private struct CrackOMeter: View {
     let level: Double
@@ -331,32 +459,6 @@ private struct CrackOMeter: View {
     }
 }
 
-private struct DistractionPopup: View {
-    let distraction: Distraction
-    @State private var wobble = false
-
-    var body: some View {
-        VStack(spacing: 8) {
-            Text(distraction.emoji)
-                .font(.system(size: 90))
-                .rotationEffect(.degrees(wobble ? 22 : -22))
-            Text(distraction.headline)
-                .font(.system(size: 30, weight: .black, design: .rounded))
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.black)
-                .padding(14)
-                .frame(maxWidth: .infinity)
-                .background(distraction.tint, in: RoundedRectangle(cornerRadius: 18))
-                .rotationEffect(.degrees(wobble ? -3 : 3))
-        }
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.18).repeatForever(autoreverses: true)) {
-                wobble = true
-            }
-        }
-    }
-}
-
 private struct BestLine: View {
     @ObservedObject var game: GameViewModel
 
@@ -367,25 +469,6 @@ private struct BestLine: View {
         )
         .font(.subheadline.bold())
         .foregroundStyle(game.isNewBest ? .yellow : .white.opacity(0.8))
-    }
-}
-
-private struct Stat: View {
-    let title: String
-    let value: String
-
-    var body: some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(.title3.weight(.black))
-                .monospacedDigit()
-            Text(title)
-                .font(.caption2.bold())
-                .foregroundStyle(.white.opacity(0.65))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity)
     }
 }
 
@@ -417,144 +500,9 @@ private struct MessageView: View {
     }
 }
 
-// MARK: - Daily challenge and sharing
+// MARK: - Styling (shared with ExtraViews.swift)
 
-private struct DailySection: View {
-    @ObservedObject var game: GameViewModel
-
-    var body: some View {
-        if game.hasPlayedDaily {
-            VStack(spacing: 8) {
-                Text("DAILY #\(game.today) COMPLETE")
-                    .font(.caption.weight(.black))
-                    .foregroundStyle(.cyan)
-                Text(game.dailySummary.grid)
-                    .font(.title2)
-                Text(game.dailyWon
-                     ? "Certified Deadpan"
-                     : "Survived \(String(format: "%.2f", game.dailySurvived))s · \(game.dailyCause)")
-                    .font(.footnote.bold())
-                    .multilineTextAlignment(.center)
-                if game.currentStreak > 1 {
-                    Text("🔥 \(game.currentStreak)-day streak")
-                        .font(.footnote.bold())
-                }
-                ShareButton(summary: game.dailySummary)
-                Text("New gags tomorrow. Practice rounds below.")
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-        } else {
-            VStack(spacing: 4) {
-                Button("Daily Challenge #\(game.today)") { game.startRound(daily: true) }
-                    .buttonStyle(BigButtonStyle(color: .cyan))
-                    .disabled(!game.isFaceVisible)
-                    .opacity(game.isFaceVisible ? 1 : 0.45)
-                Text("Same 3 gags for everyone today. Normal sensitivity. One scored try.")
-                    .font(.caption2)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-        }
-    }
-}
-
-private struct ShareContent: Identifiable {
-    let id = UUID()
-    let items: [Any]
-}
-
-private struct ActivityView: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}
-
-private struct ShareButton: View {
-    let summary: ShareSummary
-    @State private var content: ShareContent?
-
-    var body: some View {
-        Button {
-            var items: [Any] = [summary.text]
-            let image = MainActor.assumeIsolated { ShareCard(summary: summary).rendered() }
-            if let image { items.append(image) }
-            content = ShareContent(items: items)
-        } label: {
-            Label("Share Result", systemImage: "square.and.arrow.up")
-        }
-        .buttonStyle(BigButtonStyle(color: .cyan))
-        .sheet(item: $content) { shared in
-            ActivityView(items: shared.items)
-                .presentationDetents([.medium, .large])
-        }
-    }
-}
-
-/// The picture that gets shared.
-private struct ShareCard: View {
-    let summary: ShareSummary
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Text("DEADPAN")
-                .font(.system(size: 40, weight: .black, design: .rounded))
-                .foregroundStyle(.yellow)
-            Text(summary.heading.uppercased())
-                .font(.headline.weight(.heavy))
-                .foregroundStyle(.cyan)
-            Image(systemName: summary.won ? "checkmark.seal.fill" : "xmark.octagon.fill")
-                .font(.system(size: 90))
-                .foregroundStyle(summary.won ? .yellow : .red)
-            Text(summary.won ? "CERTIFIED DEADPAN" : "YOU CRACKED")
-                .font(.system(size: 26, weight: .black, design: .rounded))
-            Text(summary.won ? "15.00s" : String(format: "%.2fs", summary.survived))
-                .font(.system(size: 44, weight: .heavy, design: .monospaced))
-            if !summary.won {
-                VStack(spacing: 2) {
-                    Text("CAUSE OF DEATH")
-                        .font(.caption.bold())
-                        .foregroundStyle(.white.opacity(0.6))
-                    Text(summary.cause)
-                        .font(.title2.weight(.black))
-                        .foregroundStyle(.red)
-                }
-            }
-            Text(summary.grid)
-                .font(.system(size: 34))
-            if summary.streak > 1 {
-                Text("🔥 \(summary.streak)-day streak")
-                    .font(.subheadline.bold())
-            }
-            Spacer(minLength: 0)
-            Text("Can you keep a straight face?")
-                .font(.footnote.bold())
-                .foregroundStyle(.white.opacity(0.7))
-        }
-        .foregroundStyle(.white)
-        .padding(28)
-        .frame(width: 360, height: 500)
-        .background(
-            LinearGradient(colors: [Color(red: 0.1, green: 0.1, blue: 0.16), .black],
-                           startPoint: .top, endPoint: .bottom)
-        )
-    }
-
-    @MainActor
-    func rendered() -> UIImage? {
-        let renderer = ImageRenderer(content: self)
-        renderer.scale = 3
-        return renderer.uiImage
-    }
-}
-
-// MARK: - Styling
-
-private struct BigButtonStyle: ButtonStyle {
+struct BigButtonStyle: ButtonStyle {
     let color: Color
 
     func makeBody(configuration: Configuration) -> some View {
@@ -562,13 +510,13 @@ private struct BigButtonStyle: ButtonStyle {
             .font(.title3.weight(.black))
             .foregroundStyle(.black)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 18)
+            .padding(.vertical, 16)
             .background(color, in: RoundedRectangle(cornerRadius: 18))
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
     }
 }
 
-private struct ShakeEffect: GeometryEffect {
+struct ShakeEffect: GeometryEffect {
     /// Each whole-number increase plays one shake burst.
     var progress: CGFloat
 
@@ -584,7 +532,7 @@ private struct ShakeEffect: GeometryEffect {
     }
 }
 
-private extension View {
+extension View {
     func card() -> some View {
         padding(16)
             .frame(maxWidth: .infinity)

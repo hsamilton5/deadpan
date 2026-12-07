@@ -1,0 +1,66 @@
+name: Build Deadpan IPA
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Compile app
+        run: |
+          mkdir -p Payload/Deadpan.app
+          xcrun --sdk iphoneos swiftc \
+            -target arm64-apple-ios17.0 \
+            -swift-version 5 \
+            -parse-as-library \
+            -O -whole-module-optimization \
+            -module-name Deadpan \
+            *.swift \
+            -o Payload/Deadpan.app/Deadpan
+
+      - name: Copy app icon
+        run: cp AppIcon60x60@2x.png AppIcon60x60@3x.png Payload/Deadpan.app/ || echo "No icon files found, using default icon"
+
+      - name: Write Info.plist
+        run: |
+          cat > Payload/Deadpan.app/Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleDevelopmentRegion</key><string>en</string>
+            <key>CFBundleExecutable</key><string>Deadpan</string>
+            <key>CFBundleIdentifier</key><string>com.example.deadpan</string>
+            <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+            <key>CFBundleName</key><string>Deadpan</string>
+            <key>CFBundleDisplayName</key><string>Deadpan</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>1.0</string>
+            <key>CFBundleVersion</key><string>1</string>
+            <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+            <key>MinimumOSVersion</key><string>17.0</string>
+            <key>LSRequiresIPhoneOS</key><true/>
+            <key>UIDeviceFamily</key><array><integer>1</integer></array>
+            <key>UILaunchScreen</key><dict/>
+            <key>UIUserInterfaceStyle</key><string>Dark</string>
+            <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array></dict></dict>
+            <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
+            <key>NSCameraUsageDescription</key><string>Deadpan uses the front camera to detect your expressions. Nothing is recorded or uploaded.</string>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint Payload/Deadpan.app/Info.plist
+
+      - name: Package IPA
+        run: zip -qry Deadpan.ipa Payload
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Deadpan-ipa
+          path: Deadpan.ipa
+          if-no-files-found: error
