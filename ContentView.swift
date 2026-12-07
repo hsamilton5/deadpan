@@ -39,6 +39,7 @@ struct ContentView: View {
         .task { await game.prepare() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                game.refreshDay()
                 if game.cameraAccess == .denied {
                     Task { await game.refreshCameraAccess() }
                 }
@@ -121,6 +122,8 @@ private struct IdleView: View {
                 }
                 .pickerStyle(.segmented)
 
+                DailySection(game: game)
+
                 Button("Start 15s Gauntlet") { game.startRound() }
                     .buttonStyle(BigButtonStyle(color: .yellow))
                     .disabled(!game.isFaceVisible)
@@ -164,6 +167,12 @@ private struct PlayingView: View {
             CrackOMeter(level: game.crackLevel)
                 .card()
 
+            if game.isDailyRound {
+                Text("DAILY #\(game.today)")
+                    .font(.caption.weight(.black))
+                    .foregroundStyle(.cyan)
+            }
+
             Text(String(format: "%06.3f", game.timeRemaining))
                 .font(.system(size: 60, weight: .black, design: .monospaced))
                 .foregroundStyle(game.timeRemaining < 4 ? .red : .white)
@@ -201,6 +210,11 @@ private struct LostView: View {
                 Image(systemName: "xmark.octagon.fill")
                     .font(.system(size: 60))
                     .foregroundStyle(.red)
+                if game.isDailyRound {
+                    Text("DAILY #\(game.today)")
+                        .font(.caption.weight(.black))
+                        .foregroundStyle(.cyan)
+                }
                 Text("YOU CRACKED")
                     .font(.system(size: 36, weight: .black, design: .rounded))
                 Text(String(format: "Survived %.2fs", game.elapsed))
@@ -214,7 +228,8 @@ private struct LostView: View {
                         .foregroundStyle(.red)
                 }
                 BestLine(game: game)
-                Button("Try Again") { game.startRound() }
+                ShareButton(summary: game.shareSummary)
+                Button(game.isDailyRound ? "Practice Round" : "Try Again") { game.startRound() }
                     .buttonStyle(BigButtonStyle(color: .red))
                 Button("Main Menu") { game.returnToMenu() }
                     .font(.subheadline.bold())
@@ -250,14 +265,20 @@ private struct WonView: View {
                 .frame(height: 200)
                 .accessibilityHidden(true)
 
+                if game.isDailyRound {
+                    Text("DAILY #\(game.today)")
+                        .font(.caption.weight(.black))
+                        .foregroundStyle(.cyan)
+                }
                 Text("CERTIFIED DEADPAN")
                     .font(.system(size: 30, weight: .black, design: .rounded))
                     .multilineTextAlignment(.center)
-                Text("You survived all 15.00 seconds on \(game.difficulty.title).")
+                Text("You survived all 15.00 seconds on \(game.roundDifficulty.title).")
                     .font(.headline)
                     .multilineTextAlignment(.center)
                 BestLine(game: game)
-                Button("Play Again") { game.startRound() }
+                ShareButton(summary: game.shareSummary)
+                Button(game.isDailyRound ? "Practice Round" : "Play Again") { game.startRound() }
                     .buttonStyle(BigButtonStyle(color: .yellow))
                 Button("Main Menu") { game.returnToMenu() }
                     .font(.subheadline.bold())
@@ -396,6 +417,141 @@ private struct MessageView: View {
     }
 }
 
+// MARK: - Daily challenge and sharing
+
+private struct DailySection: View {
+    @ObservedObject var game: GameViewModel
+
+    var body: some View {
+        if game.hasPlayedDaily {
+            VStack(spacing: 8) {
+                Text("DAILY #\(game.today) COMPLETE")
+                    .font(.caption.weight(.black))
+                    .foregroundStyle(.cyan)
+                Text(game.dailySummary.grid)
+                    .font(.title2)
+                Text(game.dailyWon
+                     ? "Certified Deadpan"
+                     : "Survived \(String(format: "%.2f", game.dailySurvived))s · \(game.dailyCause)")
+                    .font(.footnote.bold())
+                    .multilineTextAlignment(.center)
+                if game.currentStreak > 1 {
+                    Text("🔥 \(game.currentStreak)-day streak")
+                        .font(.footnote.bold())
+                }
+                ShareButton(summary: game.dailySummary)
+                Text("New gags tomorrow. Practice rounds below.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+        } else {
+            VStack(spacing: 4) {
+                Button("Daily Challenge #\(game.today)") { game.startRound(daily: true) }
+                    .buttonStyle(BigButtonStyle(color: .cyan))
+                    .disabled(!game.isFaceVisible)
+                    .opacity(game.isFaceVisible ? 1 : 0.45)
+                Text("Same 3 gags for everyone today. Normal sensitivity. One scored try.")
+                    .font(.caption2)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+        }
+    }
+}
+
+private struct ShareContent: Identifiable {
+    let id = UUID()
+    let items: [Any]
+}
+
+private struct ActivityView: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+private struct ShareButton: View {
+    let summary: ShareSummary
+    @State private var content: ShareContent?
+
+    var body: some View {
+        Button {
+            var items: [Any] = [summary.text]
+            let image = MainActor.assumeIsolated { ShareCard(summary: summary).rendered() }
+            if let image { items.append(image) }
+            content = ShareContent(items: items)
+        } label: {
+            Label("Share Result", systemImage: "square.and.arrow.up")
+        }
+        .buttonStyle(BigButtonStyle(color: .cyan))
+        .sheet(item: $content) { shared in
+            ActivityView(items: shared.items)
+                .presentationDetents([.medium, .large])
+        }
+    }
+}
+
+/// The picture that gets shared.
+private struct ShareCard: View {
+    let summary: ShareSummary
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("DEADPAN")
+                .font(.system(size: 40, weight: .black, design: .rounded))
+                .foregroundStyle(.yellow)
+            Text(summary.heading.uppercased())
+                .font(.headline.weight(.heavy))
+                .foregroundStyle(.cyan)
+            Image(systemName: summary.won ? "checkmark.seal.fill" : "xmark.octagon.fill")
+                .font(.system(size: 90))
+                .foregroundStyle(summary.won ? .yellow : .red)
+            Text(summary.won ? "CERTIFIED DEADPAN" : "YOU CRACKED")
+                .font(.system(size: 26, weight: .black, design: .rounded))
+            Text(summary.won ? "15.00s" : String(format: "%.2fs", summary.survived))
+                .font(.system(size: 44, weight: .heavy, design: .monospaced))
+            if !summary.won {
+                VStack(spacing: 2) {
+                    Text("CAUSE OF DEATH")
+                        .font(.caption.bold())
+                        .foregroundStyle(.white.opacity(0.6))
+                    Text(summary.cause)
+                        .font(.title2.weight(.black))
+                        .foregroundStyle(.red)
+                }
+            }
+            Text(summary.grid)
+                .font(.system(size: 34))
+            if summary.streak > 1 {
+                Text("🔥 \(summary.streak)-day streak")
+                    .font(.subheadline.bold())
+            }
+            Spacer(minLength: 0)
+            Text("Can you keep a straight face?")
+                .font(.footnote.bold())
+                .foregroundStyle(.white.opacity(0.7))
+        }
+        .foregroundStyle(.white)
+        .padding(28)
+        .frame(width: 360, height: 500)
+        .background(
+            LinearGradient(colors: [Color(red: 0.1, green: 0.1, blue: 0.16), .black],
+                           startPoint: .top, endPoint: .bottom)
+        )
+    }
+
+    @MainActor
+    func rendered() -> UIImage? {
+        let renderer = ImageRenderer(content: self)
+        renderer.scale = 3
+        return renderer.uiImage
+    }
+}
+
 // MARK: - Styling
 
 private struct BigButtonStyle: ButtonStyle {
@@ -435,8 +591,4 @@ private extension View {
             .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 24))
             .overlay(RoundedRectangle(cornerRadius: 24).stroke(.white.opacity(0.15)))
     }
-}
-
-#Preview {
-    ContentView()
 }

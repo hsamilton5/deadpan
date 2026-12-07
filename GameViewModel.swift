@@ -25,6 +25,53 @@ enum CameraAccess {
     case unknown, granted, denied
 }
 
+/// Deterministic random numbers (SplitMix64) so every phone builds the same daily round.
+struct SeededGenerator: RandomNumberGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) { state = seed }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+/// Everything needed to show or share one finished round.
+struct ShareSummary {
+    let heading: String
+    let won: Bool
+    let survived: Double
+    let cause: String
+    let streak: Int
+
+    /// Five 3-second blocks: green survived, red is where you cracked, black never reached.
+    var grid: String {
+        (0..<5).map { index -> String in
+            let start = Double(index) * 3
+            if won || survived >= start + 3 { return "🟩" }
+            return survived >= start ? "🟥" : "⬛"
+        }.joined()
+    }
+
+    var text: String {
+        var lines = ["Deadpan \(heading) 🗿"]
+        if won {
+            lines.append("Certified Deadpan: survived all 15 seconds ✅")
+        } else {
+            lines.append("Survived \(String(format: "%.2f", survived))s of 15 💀")
+            lines.append("Cause of death: \(cause)")
+        }
+        lines.append(grid)
+        if streak > 1 { lines.append("🔥 \(streak)-day streak") }
+        lines.append("Think you can keep a straight face?")
+        return lines.joined(separator: "\n")
+    }
+}
+
 /// One frame of the five blendshapes the game watches.
 struct FaceReading {
     let smileLeft: Float
@@ -220,6 +267,11 @@ final class GameViewModel: ObservableObject {
         static let rounds = "deadpan.rounds"
         static let wins = "deadpan.wins"
         static let seenJokes = "deadpan.seenJokes"
+        static let dailyDay = "deadpan.daily.day"
+        static let dailySurvived = "deadpan.daily.survived"
+        static let dailyWon = "deadpan.daily.won"
+        static let dailyCause = "deadpan.daily.cause"
+        static let dailyStreak = "deadpan.daily.streak"
     }
 
     @Published private(set) var state: GameState = .idle
@@ -236,6 +288,14 @@ final class GameViewModel: ObservableObject {
     @Published private(set) var bestNormal: Double
     @Published private(set) var bestHardcore: Double
     @Published private(set) var roundsPlayed: Int
+    @Published private(set) var isDailyRound = false
+    @Published private(set) var roundDifficulty: Difficulty = .normal
+    @Published private(set) var today = GameViewModel.dayNumber()
+    @Published private(set) var dailyDay: Int
+    @Published private(set) var dailySurvived: Double
+    @Published private(set) var dailyWon: Bool
+    @Published private(set) var dailyCause: String
+    @Published private(set) var dailyStreak: Int
     @Published private(set) var wins: Int
     @Published var difficulty: Difficulty {
         didSet { defaults.set(difficulty.rawValue, forKey: Keys.difficulty) }
@@ -243,7 +303,37 @@ final class GameViewModel: ObservableObject {
 
     let isFaceTrackingSupported = ARFaceTrackingConfiguration.isSupported
 
-    var personalBest: Double { difficulty == .normal ? bestNormal : bestHardcore }
+    var personalBest: Double {
+        (state == .idle ? difficulty : roundDifficulty) == .normal ? bestNormal : bestHardcore
+    }
+
+    var hasPlayedDaily: Bool { dailyDay == today }
+    var currentStreak: Int { dailyDay >= today - 1 ? dailyStreak : 0 }
+
+    var dailySummary: ShareSummary {
+        ShareSummary(heading: "Daily #\(dailyDay)", won: dailyWon, survived: dailySurvived,
+                     cause: dailyCause, streak: currentStreak)
+    }
+
+    /// Summary for the round on the results screen.
+    var shareSummary: ShareSummary {
+        if isDailyRound { return dailySummary }
+        return ShareSummary(heading: roundDifficulty.title, won: state == .won, survived: elapsed,
+                            cause: causeOfDeath, streak: 0)
+    }
+
+    private var activeThreshold: Float {
+        (state == .countdown || state == .playing) ? roundDifficulty.threshold : difficulty.threshold
+    }
+
+    /// Day count shared by every player (day 1 is 1 Dec 2026), used as the daily seed and label.
+    nonisolated static func dayNumber(for date: Date = Date()) -> Int {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        guard let start = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1)) else { return 1 }
+        let days = calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: date)).day ?? 0
+        return max(days, 0) + 1
+    }
     var timeRemaining: TimeInterval { max(0, Self.roundLength - elapsed) }
 
     private let defaults = UserDefaults.standard
@@ -262,11 +352,22 @@ final class GameViewModel: ObservableObject {
         bestHardcore = store.double(forKey: Keys.bestHardcore)
         roundsPlayed = store.integer(forKey: Keys.rounds)
         wins = store.integer(forKey: Keys.wins)
+        dailyDay = store.integer(forKey: Keys.dailyDay)
+        dailySurvived = store.double(forKey: Keys.dailySurvived)
+        dailyWon = store.bool(forKey: Keys.dailyWon)
+        dailyCause = store.string(forKey: Keys.dailyCause) ?? ""
+        dailyStreak = store.integer(forKey: Keys.dailyStreak)
     }
 
     // MARK: Setup
 
+    func refreshDay() {
+        let current = Self.dayNumber()
+        if current != today { today = current }
+    }
+
     func prepare() async {
+        refreshDay()
         guard isFaceTrackingSupported else { return }
         // .playback lets the voice lines play even when the ringer switch is silent.
         try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.duckOthers])
@@ -303,13 +404,13 @@ final class GameViewModel: ObservableObject {
         lastFaceSeen = now
 
         let strongest = reading.strongest
-        crackLevel = Double(min(max(strongest.value / difficulty.threshold, 0), 1))
+        crackLevel = Double(min(max(strongest.value / activeThreshold, 0), 1))
 
         guard state == .playing else { return }
         let time = now - roundStart
         if time >= Self.roundLength {
             win()
-        } else if strongest.value > difficulty.threshold {
+        } else if strongest.value > activeThreshold {
             crackLevel = 1
             lose(at: time, cause: strongest.cause)
         }
@@ -323,8 +424,11 @@ final class GameViewModel: ObservableObject {
 
     // MARK: Round flow
 
-    func startRound() {
+    func startRound(daily: Bool = false) {
+        if daily && hasPlayedDaily { return }
         roundTask?.cancel()
+        isDailyRound = daily
+        roundDifficulty = daily ? .normal : difficulty
         speech.stopSpeaking(at: .immediate)
         elapsed = 0
         crackLevel = 0
@@ -332,7 +436,7 @@ final class GameViewModel: ObservableObject {
         isNewBest = false
         activeDistraction = nil
         firedDistractions = 0
-        queuedDistractions = drawDistractions()
+        queuedDistractions = daily ? dailyDistractions() : drawDistractions()
         countdownValue = 3
         state = .countdown
 
@@ -367,6 +471,31 @@ final class GameViewModel: ObservableObject {
     func abortRound() {
         guard state == .countdown || state == .playing else { return }
         returnToMenu()
+    }
+
+    /// Same three jokes, in the same order, for everyone on a given day.
+    private func dailyDistractions() -> [Distraction] {
+        var generator = SeededGenerator(seed: UInt64(Self.dayNumber()) &* 0x2545_F491_4F6C_DD1D)
+        var items = Distraction.pool
+        for index in stride(from: items.count - 1, to: 0, by: -1) {
+            let other = Int(generator.next() % UInt64(index + 1))
+            items.swapAt(index, other)
+        }
+        return Array(items.prefix(Self.distractionTimes.count))
+    }
+
+    private func recordDailyIfNeeded(won: Bool) {
+        guard isDailyRound, !hasPlayedDaily else { return }
+        dailyStreak = dailyDay == today - 1 ? dailyStreak + 1 : 1
+        dailyDay = today
+        dailySurvived = elapsed
+        dailyWon = won
+        dailyCause = won ? "" : causeOfDeath
+        defaults.set(dailyDay, forKey: Keys.dailyDay)
+        defaults.set(dailySurvived, forKey: Keys.dailySurvived)
+        defaults.set(dailyWon, forKey: Keys.dailyWon)
+        defaults.set(dailyCause, forKey: Keys.dailyCause)
+        defaults.set(dailyStreak, forKey: Keys.dailyStreak)
     }
 
     /// Picks jokes the player has not heard yet, starting over once they run out.
@@ -423,8 +552,10 @@ final class GameViewModel: ObservableObject {
         withAnimation(.linear(duration: 0.7)) { shakeCount += 1 }
         AudioServicesPlaySystemSound(distraction.soundID)
         // Only jokes that actually played count as heard.
-        let seen = defaults.stringArray(forKey: Keys.seenJokes) ?? []
-        defaults.set(seen + [distraction.headline], forKey: Keys.seenJokes)
+        if !isDailyRound {
+            let seen = defaults.stringArray(forKey: Keys.seenJokes) ?? []
+            defaults.set(seen + [distraction.headline], forKey: Keys.seenJokes)
+        }
         speech.stopSpeaking(at: .immediate)
         speak(distraction.spokenLine, pitch: distraction.pitch, rate: distraction.rate)
     }
@@ -432,6 +563,7 @@ final class GameViewModel: ObservableObject {
     private func lose(at time: TimeInterval, cause: String) {
         finish(survived: time, won: false)
         causeOfDeath = cause
+        recordDailyIfNeeded(won: false)
         state = .lost
         AudioServicesPlaySystemSound(1053)
         AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
@@ -440,6 +572,7 @@ final class GameViewModel: ObservableObject {
 
     private func win() {
         finish(survived: Self.roundLength, won: true)
+        recordDailyIfNeeded(won: true)
         state = .won
         AudioServicesPlaySystemSound(1025)
         speak("Incredible. You are certified deadpan. Nobody is home.", pitch: 0.8, rate: 0.46)
@@ -461,7 +594,7 @@ final class GameViewModel: ObservableObject {
 
         isNewBest = elapsed > personalBest
         guard isNewBest else { return }
-        if difficulty == .normal {
+        if roundDifficulty == .normal {
             bestNormal = elapsed
             defaults.set(elapsed, forKey: Keys.bestNormal)
         } else {
