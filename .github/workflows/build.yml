@@ -23,6 +23,9 @@ jobs:
             *.swift \
             -o Payload/Deadpan.app/Deadpan
 
+      - name: Copy app icon
+        run: cp AppIcon60x60@2x.png AppIcon60x60@3x.png Payload/Deadpan.app/ || echo "No icon files found, using default icon"
+
       - name: Write Info.plist
         run: |
           cat > Payload/Deadpan.app/Info.plist <<'PLIST'
@@ -44,6 +47,8 @@ jobs:
             <key>LSRequiresIPhoneOS</key><true/>
             <key>UIDeviceFamily</key><array><integer>1</integer></array>
             <key>UILaunchScreen</key><dict/>
+            <key>UIUserInterfaceStyle</key><string>Dark</string>
+            <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array></dict></dict>
             <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
             <key>NSCameraUsageDescription</key><string>Deadpan uses the front camera to detect your expressions. Nothing is recorded or uploaded.</string>
           </dict>
