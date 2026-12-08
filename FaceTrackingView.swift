@@ -17,6 +17,7 @@ struct FaceTrackingView: UIViewRepresentable {
         view.session.delegate = context.coordinator
         view.session.delegateQueue = .main
         Coordinator.run(view.session)
+        viewModel.snapshotProvider = { [weak view] in view?.snapshot() }
         UIApplication.shared.isIdleTimerDisabled = true
         return view
     }

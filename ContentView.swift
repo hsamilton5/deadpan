@@ -71,8 +71,10 @@ struct ContentView: View {
                 case .calibrating: CalibrationView(game: game)
                 case .countdown: CountdownView(value: game.countdownValue)
                 case .playing: PlayingView(game: game)
-                case .lost: LostView(game: game)
-                case .won: WonView(game: game)
+                case .lost:
+                    if game.party != nil { PartyView(game: game) } else { LostView(game: game) }
+                case .won:
+                    if game.party != nil { PartyView(game: game) } else { WonView(game: game) }
                 }
             }
             .padding(20)
@@ -159,6 +161,16 @@ private struct IdleView: View {
                     .buttonStyle(BigButtonStyle(color: .yellow))
                     .disabled(!game.isFaceVisible)
                     .opacity(game.isFaceVisible ? 1 : 0.45)
+
+                Menu {
+                    ForEach(2...4, id: \.self) { count in
+                        Button("\(count) players") { game.startParty(players: count) }
+                    }
+                } label: {
+                    Label("Pass the Phone", systemImage: "person.2.fill")
+                        .font(.subheadline.weight(.bold))
+                }
+                .disabled(!game.isFaceVisible)
             }
             .card()
         }
@@ -289,9 +301,19 @@ private struct LostView: View {
         VStack {
             Spacer()
             VStack(spacing: 12) {
-                Image(systemName: "xmark.octagon.fill")
-                    .font(.system(size: 56))
-                    .foregroundStyle(.red)
+                if let photo = game.crackPhoto {
+                    Image(uiImage: photo)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 110, height: 110)
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.red, lineWidth: 3))
+                        .accessibilityLabel("Your face at the moment you cracked")
+                } else {
+                    Image(systemName: "xmark.octagon.fill")
+                        .font(.system(size: 56))
+                        .foregroundStyle(.red)
+                }
                 if game.isDailyRound {
                     Text("DAILY #\(game.today)")
                         .font(.caption.weight(.black))

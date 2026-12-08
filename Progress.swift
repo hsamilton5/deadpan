@@ -105,3 +105,31 @@ struct Achievement: Identifiable {
     /// Expressions that count towards "Full Collection".
     static let expressionCauses = ["Smirk Detected", "Eyebrow Twitch", "Jaw Drop", "Cheek Puff"]
 }
+
+// MARK: - Custom gags
+
+/// A joke the player wrote themselves.
+struct CustomGag: Codable, Identifiable {
+    let id: UUID
+    let emoji: String
+    let headline: String
+    let line: String
+}
+
+// MARK: - Pass the phone
+
+/// A few players taking turns on one phone, all facing the same gags.
+struct PartyMatch {
+    let players: Int
+    let seed: UInt64
+    var results: [Double] = []
+    var causes: [String] = []
+
+    var isOver: Bool { results.count >= players }
+    var nextPlayer: Int { results.count + 1 }
+
+    var winnerIndexes: [Int] {
+        let best = results.max() ?? 0
+        return results.indices.filter { results[$0] == best }
+    }
+}

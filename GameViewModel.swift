@@ -5,6 +5,7 @@ import Combine
 import QuartzCore
 import SwiftUI
 import UIKit
+import UserNotifications
 
 // MARK: - Models
 
@@ -95,6 +96,7 @@ struct ShareSummary {
     let length: Double
     let cause: String
     let streak: Int
+    var photo: UIImage? = nil
 
     /// Five equal blocks: green survived, red is where you cracked, black never reached.
     var grid: String {
@@ -150,6 +152,13 @@ final class GameViewModel: ObservableObject {
         static let surprise = "deadpan.surprise"
         static let haptics = "deadpan.haptics"
         static let baseline = "deadpan.baseline"
+        static let sound = "deadpan.sound"
+        static let reduceShake = "deadpan.reduceShake"
+        static let crackCam = "deadpan.crackCam"
+        static let strictness = "deadpan.strictness"
+        static let reminderOn = "deadpan.reminder.on"
+        static let reminderMinutes = "deadpan.reminder.minutes"
+        static let customGags = "deadpan.customGags"
     }
 
     // Round state
@@ -204,8 +213,37 @@ final class GameViewModel: ObservableObject {
     @Published var hapticsEnabled: Bool {
         didSet { defaults.set(hapticsEnabled, forKey: Keys.haptics) }
     }
+    @Published var soundEnabled: Bool {
+        didSet { defaults.set(soundEnabled, forKey: Keys.sound) }
+    }
+    @Published var reduceShake: Bool {
+        didSet { defaults.set(reduceShake, forKey: Keys.reduceShake) }
+    }
+    @Published var crackCamEnabled: Bool {
+        didSet { defaults.set(crackCamEnabled, forKey: Keys.crackCam) }
+    }
+    /// Practice-round fine tuning: each step makes the threshold 0.01 stricter (positive) or easier (negative).
+    @Published var strictness: Int {
+        didSet { defaults.set(strictness, forKey: Keys.strictness) }
+    }
+    @Published var reminderEnabled: Bool {
+        didSet {
+            defaults.set(reminderEnabled, forKey: Keys.reminderOn)
+            Task { [weak self] in await self?.applyReminder() }
+        }
+    }
+    @Published private(set) var reminderMinutes: Int
+    @Published private(set) var customGags: [CustomGag]
+
+    // Pass the phone and Crack Cam
+    @Published private(set) var party: PartyMatch?
+    @Published private(set) var crackPhoto: UIImage?
+    @Published private(set) var dailyPhoto: UIImage?
 
     let isFaceTrackingSupported = ARFaceTrackingConfiguration.isSupported
+
+    /// Set by the camera view so a still can be grabbed the moment the player cracks.
+    var snapshotProvider: (@MainActor () -> UIImage?)?
 
     private let defaults = UserDefaults.standard
     private let speech = AVSpeechSynthesizer()
@@ -228,6 +266,18 @@ final class GameViewModel: ObservableObject {
         mode = GameMode(rawValue: store.string(forKey: Keys.mode) ?? "") ?? .classic
         surpriseTiming = store.object(forKey: Keys.surprise) as? Bool ?? true
         hapticsEnabled = store.object(forKey: Keys.haptics) as? Bool ?? true
+        soundEnabled = store.object(forKey: Keys.sound) as? Bool ?? true
+        reduceShake = store.object(forKey: Keys.reduceShake) as? Bool ?? UIAccessibility.isReduceMotionEnabled
+        crackCamEnabled = store.object(forKey: Keys.crackCam) as? Bool ?? true
+        strictness = store.integer(forKey: Keys.strictness)
+        reminderEnabled = store.bool(forKey: Keys.reminderOn)
+        reminderMinutes = store.object(forKey: Keys.reminderMinutes) as? Int ?? 20 * 60
+        if let data = store.data(forKey: Keys.customGags),
+           let decoded = try? JSONDecoder().decode([CustomGag].self, from: data) {
+            customGags = decoded
+        } else {
+            customGags = []
+        }
 
         var savedBests = store.dictionary(forKey: Keys.bests) as? [String: Double] ?? [:]
         // Carry over best times saved by earlier versions.
@@ -299,7 +349,8 @@ final class GameViewModel: ObservableObject {
 
     var dailySummary: ShareSummary {
         ShareSummary(heading: "Daily #\(dailyDay)", won: dailyWon, survived: dailySurvived,
-                     length: GameMode.classic.length, cause: dailyCause, streak: currentStreak)
+                     length: GameMode.classic.length, cause: dailyCause, streak: currentStreak,
+                     photo: dailyPhoto)
     }
 
     /// Summary for the round on the results screen.
@@ -309,11 +360,19 @@ final class GameViewModel: ObservableObject {
             ? roundDifficulty.title
             : "\(roundMode.title) \(roundDifficulty.title)"
         return ShareSummary(heading: heading, won: state == .won, survived: elapsed,
-                            length: roundMode.length, cause: causeOfDeath, streak: 0)
+                            length: roundMode.length, cause: causeOfDeath, streak: 0,
+                            photo: crackPhoto)
+    }
+
+    private func threshold(for level: Difficulty, daily: Bool) -> Float {
+        let adjustment = daily ? 0 : -0.01 * Float(strictness)
+        return max(0.08, level.threshold + adjustment)
     }
 
     private var activeThreshold: Float {
-        (state == .countdown || state == .playing) ? roundDifficulty.threshold : difficulty.threshold
+        (state == .countdown || state == .playing)
+            ? threshold(for: roundDifficulty, daily: isDailyRound)
+            : threshold(for: difficulty, daily: false)
     }
 
     /// Day count shared by every player (day 1 is 1 Dec 2026), used as the daily seed and label.
@@ -341,6 +400,7 @@ final class GameViewModel: ObservableObject {
         impact.prepare()
         notifier.prepare()
         await refreshCameraAccess()
+        if reminderEnabled { await applyReminder() }
     }
 
     func refreshCameraAccess() async {
@@ -453,9 +513,124 @@ final class GameViewModel: ObservableObject {
         calibrationSamples = []
     }
 
+    // MARK: Sound
+
+    private func playSound(_ id: SystemSoundID) {
+        guard soundEnabled else { return }
+        AudioServicesPlaySystemSound(id)
+    }
+
+    // MARK: Custom gags
+
+    @discardableResult
+    func addCustomGag(emoji: String, headline: String, line: String) -> Bool {
+        let title = headline.trimmingCharacters(in: .whitespacesAndNewlines)
+        let spoken = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        let icon = emoji.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, !spoken.isEmpty, customGags.count < 30 else { return false }
+        customGags.append(CustomGag(
+            id: UUID(),
+            emoji: icon.isEmpty ? "🤪" : String(icon.prefix(3)),
+            headline: String(title.prefix(40)).uppercased(),
+            line: String(spoken.prefix(140))
+        ))
+        saveCustomGags()
+        return true
+    }
+
+    func removeCustomGags(at offsets: IndexSet) {
+        customGags.remove(atOffsets: offsets)
+        saveCustomGags()
+    }
+
+    private func saveCustomGags() {
+        if let data = try? JSONEncoder().encode(customGags) {
+            defaults.set(data, forKey: Keys.customGags)
+        }
+    }
+
+    private var customDistractions: [Distraction] {
+        customGags.map { gag in
+            Distraction(emoji: gag.emoji, headline: gag.headline, spokenLine: gag.line,
+                        soundID: 1020, tint: .pink, pitch: 1.0, rate: 0.5)
+        }
+    }
+
+    // MARK: Pass the phone
+
+    func startParty(players: Int) {
+        guard state == .idle, isFaceVisible else { return }
+        let match = PartyMatch(players: players, seed: UInt64.random(in: 1...UInt64.max))
+        party = match
+        startRound(seed: match.seed)
+    }
+
+    func partyNext() {
+        guard let match = party, !match.isOver else { return }
+        startRound(seed: match.seed)
+    }
+
+    func partyRematch() {
+        guard let match = party else { return }
+        let fresh = PartyMatch(players: match.players, seed: UInt64.random(in: 1...UInt64.max))
+        party = fresh
+        startRound(seed: fresh.seed)
+    }
+
+    // MARK: Daily reminder
+
+    var reminderDate: Date {
+        Calendar.current.date(bySettingHour: reminderMinutes / 60, minute: reminderMinutes % 60,
+                              second: 0, of: Date()) ?? Date()
+    }
+
+    func setReminderTime(_ date: Date) {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        reminderMinutes = (parts.hour ?? 20) * 60 + (parts.minute ?? 0)
+        defaults.set(reminderMinutes, forKey: Keys.reminderMinutes)
+        Task { [weak self] in await self?.applyReminder() }
+    }
+
+    private func applyReminder() async {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ["deadpan.daily"])
+        guard reminderEnabled else { return }
+
+        let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        guard granted else {
+            reminderEnabled = false
+            notice = "Notifications are off for Deadpan. Turn them on in iPhone Settings."
+            return
+        }
+
+        let content = UNMutableNotificationContent()
+        content.title = "Deadpan"
+        content.body = "Today's Daily Deadpan is ready. Same gags for everyone. Do not smile."
+        content.sound = .default
+
+        var time = DateComponents()
+        time.hour = reminderMinutes / 60
+        time.minute = reminderMinutes % 60
+        let trigger = UNCalendarNotificationTrigger(dateMatching: time, repeats: true)
+        let request = UNNotificationRequest(identifier: "deadpan.daily", content: content, trigger: trigger)
+        try? await center.add(request)
+    }
+
+    // MARK: Crack Cam
+
+    private static func downscaled(_ image: UIImage, maxWidth: CGFloat = 540) -> UIImage {
+        let scale = min(1, maxWidth / max(image.size.width, 1))
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+    }
+
     // MARK: Round flow
 
-    func startRound(daily: Bool = false) {
+    func startRound(daily: Bool = false, seed: UInt64? = nil) {
         if daily && hasPlayedDaily { return }
         roundTask?.cancel()
         notice = nil
@@ -472,7 +647,8 @@ final class GameViewModel: ObservableObject {
         newlyUnlocked = []
         activeDistraction = nil
         firedDistractions = 0
-        scheduleGags(daily: daily)
+        crackPhoto = nil
+        scheduleGags(daily: daily, seed: daily ? UInt64(Self.dayNumber()) &* 0x2545_F491_4F6C_DD1D : seed)
         countdownValue = 3
         state = .countdown
 
@@ -480,7 +656,7 @@ final class GameViewModel: ObservableObject {
             for value in stride(from: 3, through: 1, by: -1) {
                 guard let self, !Task.isCancelled else { return }
                 self.countdownValue = value
-                AudioServicesPlaySystemSound(1057)
+                self.playSound(1057)
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
             guard !Task.isCancelled else { return }
@@ -496,6 +672,7 @@ final class GameViewModel: ObservableObject {
 
     func returnToMenu() {
         roundTask?.cancel()
+        party = nil
         speech.stopSpeaking(at: .immediate)
         activeDistraction = nil
         elapsed = 0
@@ -513,17 +690,18 @@ final class GameViewModel: ObservableObject {
 
     /// Picks the gags and the moments they land. The daily round is built from the date alone,
     /// so every player gets exactly the same round.
-    private func scheduleGags(daily: Bool) {
+    private func scheduleGags(daily: Bool, seed: UInt64?) {
         let count = roundMode.gagTimes.count
-        if daily {
-            var generator = SeededGenerator(seed: UInt64(Self.dayNumber()) &* 0x2545_F491_4F6C_DD1D)
-            var items = Distraction.pool
+        if let seed {
+            var generator = SeededGenerator(seed: seed)
+            // The daily round never uses custom gags, so it stays identical on every phone.
+            var items = daily ? Distraction.pool : Distraction.pool + customDistractions
             for index in stride(from: items.count - 1, to: 0, by: -1) {
                 let other = Int(generator.next() % UInt64(index + 1))
                 items.swapAt(index, other)
             }
             queuedDistractions = Array(items.prefix(count))
-            gagTimes = Self.schedule(for: roundMode, surprise: true, using: &generator)
+            gagTimes = Self.schedule(for: roundMode, surprise: daily ? true : surpriseTiming, using: &generator)
         } else {
             queuedDistractions = drawDistractions(count)
             var generator = SystemRandomNumberGenerator()
@@ -555,14 +733,19 @@ final class GameViewModel: ObservableObject {
             let leftover = Set(picks.map { $0.headline })
             picks += Distraction.pool.filter { !leftover.contains($0.headline) }.shuffled()
         }
-        return Array(picks.prefix(needed))
+        var result = Array(picks.prefix(needed))
+        // Every practice round includes one of the player's own gags, if they wrote any.
+        if let custom = customDistractions.randomElement(), !result.isEmpty {
+            result[Int.random(in: 0..<result.count)] = custom
+        }
+        return result
     }
 
     private func beginPlaying() {
         roundStart = CACurrentMediaTime()
         lastFaceSeen = roundStart
         state = .playing
-        AudioServicesPlaySystemSound(1113)
+        playSound(1113)
     }
 
     private func tick() {
@@ -612,10 +795,10 @@ final class GameViewModel: ObservableObject {
         withAnimation(.spring(response: 0.25, dampingFraction: 0.45)) {
             activeDistraction = distraction
         }
-        if distraction.kind != .notification {
+        if distraction.kind != .notification && !reduceShake {
             withAnimation(.linear(duration: 0.7)) { shakeCount += 1 }
         }
-        AudioServicesPlaySystemSound(distraction.soundID)
+        playSound(distraction.soundID)
         if !isDailyRound {
             // Only jokes that actually played count as heard.
             let seen = defaults.stringArray(forKey: Keys.seenJokes) ?? []
@@ -631,10 +814,13 @@ final class GameViewModel: ObservableObject {
     // MARK: Results
 
     private func lose(at time: TimeInterval, cause: String) {
+        if crackCamEnabled, cause != "Face Left the Frame", let raw = snapshotProvider?() {
+            crackPhoto = Self.downscaled(raw)
+        }
         causeOfDeath = cause
         finish(survived: time, won: false)
         state = .lost
-        AudioServicesPlaySystemSound(1053)
+        playSound(1053)
         if hapticsEnabled { notifier.notificationOccurred(.error) }
         speak("You cracked.", pitch: 0.6, rate: 0.42)
     }
@@ -642,7 +828,7 @@ final class GameViewModel: ObservableObject {
     private func win() {
         finish(survived: roundMode.length, won: true)
         state = .won
-        AudioServicesPlaySystemSound(1025)
+        playSound(1025)
         if hapticsEnabled { notifier.notificationOccurred(.success) }
         speak("Incredible. You are certified deadpan. Nobody is home.", pitch: 0.8, rate: 0.46)
     }
@@ -653,6 +839,15 @@ final class GameViewModel: ObservableObject {
         activeDistraction = nil
         // Truncate to hundredths so a loss at 14.999s never reads as 15.00s.
         elapsed = (survived * 100).rounded(.down) / 100
+
+        // Pass-the-phone rounds only count towards the match, not personal stats.
+        if party != nil {
+            party?.results.append(elapsed)
+            party?.causes.append(won ? "Survived it all" : causeOfDeath)
+            isNewBest = false
+            newlyUnlocked = []
+            return
+        }
 
         roundsPlayed += 1
         defaults.set(roundsPlayed, forKey: Keys.rounds)
@@ -682,6 +877,7 @@ final class GameViewModel: ObservableObject {
         dailySurvived = elapsed
         dailyWon = won
         dailyCause = won ? "" : causeOfDeath
+        dailyPhoto = crackPhoto
         longestStreak = max(longestStreak, dailyStreak)
         defaults.set(dailyDay, forKey: Keys.dailyDay)
         defaults.set(dailySurvived, forKey: Keys.dailySurvived)
@@ -737,6 +933,7 @@ final class GameViewModel: ObservableObject {
     }
 
     private func speak(_ text: String, pitch: Float, rate: Float, language: String = "en-US") {
+        guard soundEnabled else { return }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = AVSpeechSynthesisVoice(language: language) ?? AVSpeechSynthesisVoice(language: "en-US")
         utterance.pitchMultiplier = pitch

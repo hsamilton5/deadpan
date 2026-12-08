@@ -234,16 +234,26 @@ struct ShareCard: View {
     let summary: ShareSummary
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 10) {
             Text("DEADPAN")
                 .font(.system(size: 40, weight: .black, design: .rounded))
                 .foregroundStyle(.yellow)
             Text(summary.heading.uppercased())
                 .font(.headline.weight(.heavy))
                 .foregroundStyle(.cyan)
-            Image(systemName: summary.won ? "checkmark.seal.fill" : "xmark.octagon.fill")
-                .font(.system(size: 90))
-                .foregroundStyle(summary.won ? .yellow : .red)
+            if let photo = summary.photo {
+                Image(uiImage: photo)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 150, height: 150)
+                    .clipShape(RoundedRectangle(cornerRadius: 22))
+                    .overlay(RoundedRectangle(cornerRadius: 22)
+                        .stroke(summary.won ? Color.yellow : Color.red, lineWidth: 4))
+            } else {
+                Image(systemName: summary.won ? "checkmark.seal.fill" : "xmark.octagon.fill")
+                    .font(.system(size: 90))
+                    .foregroundStyle(summary.won ? .yellow : .red)
+            }
             Text(summary.won ? "CERTIFIED DEADPAN" : "YOU CRACKED")
                 .font(.system(size: 26, weight: .black, design: .rounded))
             Text(String(format: "%.2fs", summary.won ? summary.length : summary.survived))
@@ -271,7 +281,7 @@ struct ShareCard: View {
         }
         .foregroundStyle(.white)
         .padding(28)
-        .frame(width: 360, height: 500)
+        .frame(width: 360, height: 600)
         .background(
             LinearGradient(colors: [Color(red: 0.1, green: 0.1, blue: 0.16), .black],
                            startPoint: .top, endPoint: .bottom)
@@ -422,31 +432,82 @@ struct StatsView: View {
         }
     }
 
+    private var strictnessLabel: String {
+        if game.strictness == 0 { return "Fine-tune: default" }
+        return game.strictness > 0
+            ? "Fine-tune: stricter by \(game.strictness)"
+            : "Fine-tune: easier by \(-game.strictness)"
+    }
+
     private var settingsCard: some View {
         section("Settings") {
-            Toggle("Surprise gag timing", isOn: $game.surpriseTiming)
-            Toggle("Haptic heartbeat", isOn: $game.hapticsEnabled)
-            Text("Surprise timing nudges each gag a little earlier or later so you cannot brace for it. The daily challenge always uses it, the same for everyone.")
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.6))
-            Divider()
-            Text(game.isCalibrated ? "Calibrated to your relaxed face." : "Not calibrated yet.")
-                .font(.footnote.bold())
-            Text("If a naturally raised eyebrow or slight smile keeps costing you rounds, calibrate. It measures your relaxed face for 3 seconds and counts it as zero.")
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.6))
-            Button {
-                dismiss()
-                game.startCalibration()
-            } label: {
-                Label("Calibrate resting face", systemImage: "face.dashed")
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("Sounds and voices", isOn: $game.soundEnabled)
+                Toggle("Haptic heartbeat", isOn: $game.hapticsEnabled)
+                Toggle("Reduce screen shake", isOn: $game.reduceShake)
+                Toggle("Surprise gag timing", isOn: $game.surpriseTiming)
+                Text("Surprise timing nudges each gag a little earlier or later so you cannot brace for it. The daily challenge always uses it, the same for everyone.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.6))
             }
-            .buttonStyle(BigButtonStyle(color: .cyan))
-            .disabled(!game.isFaceVisible)
-            .opacity(game.isFaceVisible ? 1 : 0.45)
-            if game.isCalibrated {
-                Button("Reset calibration") { game.resetCalibration() }
+            VStack(alignment: .leading, spacing: 10) {
+                Divider()
+                Toggle("Crack Cam photo", isOn: $game.crackCamEnabled)
+                Text("Takes a still of your face the moment you crack and puts it on the result card. It stays on this phone unless you share it.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Divider()
+                Toggle("Daily reminder", isOn: $game.reminderEnabled)
+                if game.reminderEnabled {
+                    DatePicker(
+                        "Remind me at",
+                        selection: Binding(get: { game.reminderDate }, set: { game.setReminderTime($0) }),
+                        displayedComponents: .hourAndMinute
+                    )
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Divider()
+                Stepper(value: $game.strictness, in: -10...10) {
+                    Text(strictnessLabel)
+                        .font(.subheadline.weight(.semibold))
+                }
+                Text("Fine-tunes Normal and Hardcore for practice rounds. The daily challenge is never changed.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Divider()
+                NavigationLink {
+                    CustomGagsView(game: game)
+                } label: {
+                    Label("Your own gags (\(game.customGags.count))", systemImage: "text.bubble.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Divider()
+                Text(game.isCalibrated ? "Calibrated to your relaxed face." : "Not calibrated yet.")
                     .font(.footnote.bold())
+                Text("If a naturally raised eyebrow or slight smile keeps costing you rounds, calibrate. It measures your relaxed face for 3 seconds and counts it as zero.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.6))
+                Button {
+                    dismiss()
+                    game.startCalibration()
+                } label: {
+                    Label("Calibrate resting face", systemImage: "face.dashed")
+                }
+                .buttonStyle(BigButtonStyle(color: .cyan))
+                .disabled(!game.isFaceVisible)
+                .opacity(game.isFaceVisible ? 1 : 0.45)
+                if game.isCalibrated {
+                    Button("Reset calibration") { game.resetCalibration() }
+                        .font(.footnote.bold())
+                }
             }
         }
         .tint(.cyan)
@@ -490,5 +551,146 @@ private struct BadgeCell: View {
         .frame(maxWidth: .infinity, minHeight: 110)
         .padding(10)
         .background(.white.opacity(isUnlocked ? 0.12 : 0.05), in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+// MARK: - Your own gags
+
+struct CustomGagsView: View {
+    @ObservedObject var game: GameViewModel
+    @State private var emoji = ""
+    @State private var headline = ""
+    @State private var line = ""
+    @State private var message: String?
+
+    var body: some View {
+        List {
+            Section("Add a gag") {
+                TextField("Emoji (optional)", text: $emoji)
+                TextField("Headline, like GOOSE IS OUTSIDE", text: $headline)
+                TextField("What the voice says", text: $line, axis: .vertical)
+                Button("Add gag") {
+                    if game.addCustomGag(emoji: emoji, headline: headline, line: line) {
+                        emoji = ""
+                        headline = ""
+                        line = ""
+                        message = "Added. It will show up in practice rounds."
+                    } else {
+                        message = "Add a headline and a spoken line. The limit is 30 gags."
+                    }
+                }
+                if let message {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Section("Your gags") {
+                if game.customGags.isEmpty {
+                    Text("None yet.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(game.customGags) { gag in
+                    HStack(spacing: 12) {
+                        Text(gag.emoji)
+                            .font(.title2)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(gag.headline)
+                                .font(.subheadline.bold())
+                            Text(gag.line)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .onDelete { offsets in game.removeCustomGags(at: offsets) }
+            }
+            Section {
+                Text("Every practice round includes at least one of your gags. The daily challenge never does, so it stays identical for everyone.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.black.ignoresSafeArea())
+        .navigationTitle("Your gags")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - Pass the phone
+
+struct PartyView: View {
+    @ObservedObject var game: GameViewModel
+
+    var body: some View {
+        VStack {
+            Spacer()
+            if let match = game.party {
+                VStack(spacing: 12) {
+                    if match.isOver {
+                        scoreboard(match)
+                    } else {
+                        handoff(match)
+                    }
+                }
+                .card()
+            }
+        }
+        .foregroundStyle(.white)
+    }
+
+    private func handoff(_ match: PartyMatch) -> some View {
+        VStack(spacing: 12) {
+            Text("PLAYER \(match.results.count)")
+                .font(.caption.weight(.black))
+                .foregroundStyle(.cyan)
+            Text(String(format: "%.2fs", match.results.last ?? 0))
+                .font(.system(size: 44, weight: .heavy, design: .monospaced))
+            Text(match.causes.last ?? "")
+                .font(.title3.weight(.black))
+                .foregroundStyle(game.state == .won ? .yellow : .red)
+            Text("Pass the phone to Player \(match.nextPlayer).")
+                .font(.headline)
+                .multilineTextAlignment(.center)
+            Button("Player \(match.nextPlayer) is ready") { game.partyNext() }
+                .buttonStyle(BigButtonStyle(color: .yellow))
+            Button("End match") { game.returnToMenu() }
+                .font(.subheadline.bold())
+                .padding(6)
+        }
+    }
+
+    private func scoreboard(_ match: PartyMatch) -> some View {
+        let winners = match.winnerIndexes
+        let title = winners.count == 1 ? "PLAYER \(winners[0] + 1) WINS" : "IT'S A TIE"
+        let order = match.results.indices.sorted { match.results[$0] > match.results[$1] }
+        return VStack(spacing: 12) {
+            Image(systemName: "trophy.fill")
+                .font(.system(size: 50))
+                .foregroundStyle(.yellow)
+            Text(title)
+                .font(.system(size: 30, weight: .black, design: .rounded))
+                .multilineTextAlignment(.center)
+            ForEach(order, id: \.self) { index in
+                HStack {
+                    Text("Player \(index + 1)")
+                        .font(.subheadline.weight(.bold))
+                    Spacer()
+                    Text(String(format: "%.2fs", match.results[index]))
+                        .font(.subheadline.weight(.heavy))
+                        .monospacedDigit()
+                    Text(match.causes[index])
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .lineLimit(1)
+                }
+            }
+            Button("Rematch with new gags") { game.partyRematch() }
+                .buttonStyle(BigButtonStyle(color: .yellow))
+            Button("Main Menu") { game.returnToMenu() }
+                .font(.subheadline.bold())
+                .padding(6)
+        }
     }
 }
